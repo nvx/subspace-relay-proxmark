@@ -1,0 +1,11 @@
+.idea
+*.iml
+*.exe
+*.zip
+*.sh
+go.work
+go.work.sum
+subspace-relay-proxmark
+output
+build
+dist/
