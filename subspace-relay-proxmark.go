@@ -26,8 +26,6 @@ import (
 // go build -ldflags="-X 'main.defaultBrokerURL=mqtts://user:pass@example.com:1234'"
 var defaultBrokerURL string
 
-const appName = "subspace-relay-proxmark"
-
 func main() {
 	ctx := context.Background()
 	var (
@@ -35,10 +33,16 @@ func main() {
 		brokerFlag   = flag.String("broker-url", "", "MQTT Broker URL")
 		discovery    = flag.Bool("discovery.plaintext", false, "Enable plaintext discovery")
 		pubKeyString = flag.String("discovery.secure", "", "Enable secure discovery by the provided ECDH key only (hex bytes)")
+		printVersion = flag.Bool("version", false, "Print the version and exit")
 	)
 	flag.Parse()
 
-	srlog.InitLogger(appName)
+	if *printVersion {
+		srlog.PrintVersion()
+		return
+	}
+
+	srlog.InitLogger()
 
 	brokerURL := cmp.Or(*brokerFlag, os.Getenv("BROKER_URL"), defaultBrokerURL)
 	if brokerURL == "" {
@@ -96,8 +100,9 @@ func main() {
 		relayInfo: &subspacerelaypb.RelayInfo{
 			SupportedPayloadTypes: []subspacerelaypb.PayloadType{subspacerelaypb.PayloadType_PAYLOAD_TYPE_PCSC_READER},
 			ConnectionType:        subspacerelaypb.ConnectionType_CONNECTION_TYPE_NFC,
-			UserAgent:             appName,
+			UserAgent:             srlog.UserAgent(),
 		},
+		interruptChannel: make(chan os.Signal, 10),
 	}
 	h.pm3.DebugPrintStringHandler = h.debugPrintStringHandler
 
@@ -115,6 +120,7 @@ type handler struct {
 	discovery          *subspacerelaypb.RelayDiscovery
 	pm3                *pm3.PM3
 	fsc                int
+	interruptChannel   chan os.Signal
 }
 
 func (h *handler) run(ctx context.Context, brokerURL string) (err error) {
@@ -152,11 +158,15 @@ func (h *handler) run(ctx context.Context, brokerURL string) (err error) {
 		}
 	}
 
-	interruptChannel := make(chan os.Signal, 10)
-	signal.Notify(interruptChannel, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(interruptChannel)
+	signal.Notify(h.interruptChannel, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(h.interruptChannel)
 
-	<-interruptChannel
+	<-h.interruptChannel
+	err = m.SendUnsolicited(ctx, &subspacerelaypb.Message{Message: &subspacerelaypb.Message_Disconnect{Disconnect: &subspacerelaypb.Disconnect{}}})
+	if err != nil {
+		slog.ErrorContext(ctx, "Error sending disconnect message", rfid.ErrorAttrs(err))
+	}
+
 	return m.Close()
 }
 
@@ -180,8 +190,16 @@ func (h *handler) HandleMQTT(ctx context.Context, r *subspacerelay.SubspaceRelay
 		slog.DebugContext(ctx, "Discovery request")
 		err = r.HandleDiscoveryRequest(ctx, p.Properties, h.discovery, h.plaintextDiscovery, h.pubKey, msg.RequestRelayDiscovery)
 	case *subspacerelaypb.Message_Disconnect:
+		if msg.Disconnect.Temporary {
+			// TODO: Reselect card here perhaps?
+			slog.InfoContext(ctx, "Controller initiated temporary disconnect")
+			return true
+		}
 		slog.InfoContext(ctx, "Controller initiated shutdown")
-		os.Exit(0)
+		select {
+		case h.interruptChannel <- syscall.SIGINT:
+		default:
+		}
 	default:
 		err = errors.New("unsupported message")
 	}
