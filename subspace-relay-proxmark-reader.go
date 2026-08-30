@@ -100,6 +100,7 @@ func main() {
 		relayInfo: &subspacerelaypb.RelayInfo{
 			SupportedPayloadTypes: []subspacerelaypb.PayloadType{subspacerelaypb.PayloadType_PAYLOAD_TYPE_PCSC_READER},
 			ConnectionType:        subspacerelaypb.ConnectionType_CONNECTION_TYPE_NFC,
+			Protocol:              subspacerelaypb.Protocol_PROTOCOL_14443A_4,
 			UserAgent:             srlog.UserAgent(),
 		},
 		interruptChannel: make(chan os.Signal, 10),

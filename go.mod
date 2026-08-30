@@ -1,4 +1,4 @@
-module github.com/nvx/subspace-relay-proxmark
+module github.com/nvx/subspace-relay-proxmark-reader
 
 go 1.27.0
 

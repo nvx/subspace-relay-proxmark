@@ -5,7 +5,7 @@
 *.sh
 go.work
 go.work.sum
-subspace-relay-proxmark
+subspace-relay-proxmark-reader
 output
 build
 dist/
